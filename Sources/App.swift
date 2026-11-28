@@ -77,6 +77,7 @@ struct ControlPanel: View {
                 }
             }
 
+            slider("Smoothness", value: $engine.smoothness)
             slider("Beat sensitivity", value: $engine.sensitivity)
             slider("Max brightness", value: $engine.maxBrightness)
             slider("Brightness when quiet", value: $engine.idleBrightness, range: 0...0.6)

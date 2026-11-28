@@ -41,6 +41,10 @@ final class Engine: ObservableObject {
     @Published var theme = BarTheme(rawValue: UserDefaults.standard.string(forKey: "theme") ?? "") ?? .classic {
         didSet { UserDefaults.standard.set(theme.rawValue, forKey: "theme"); keyboard.theme = theme }
     }
+    /// 0 = snappy (brightness tracks every hit), 1 = slow, gentle breathing.
+    @Published var smoothness = UserDefaults.standard.object(forKey: "smoothness") as? Double ?? 0.35 {
+        didSet { UserDefaults.standard.set(smoothness, forKey: "smoothness") }
+    }
     /// Give the keyboard its normal lighting back after a few seconds of silence.
     @Published var restoreWhenQuiet = UserDefaults.standard.object(forKey: "restoreWhenQuiet") as? Bool ?? true {
         didSet { UserDefaults.standard.set(restoreWhenQuiet, forKey: "restoreWhenQuiet") }
@@ -68,6 +72,8 @@ final class Engine: ObservableObject {
     private var flash: Double = 0
     private var lastBeat = 0
     private var frame = 0
+    private var smoothLevel: Double = 0
+    private var smoothBands = [Double](repeating: 0, count: Levels.bandCount)
     private var silentSince: Date? = .distantPast
     private var peakLevels = [Float](repeating: 0, count: Levels.bandCount)
     private var peakSetAt = [Date](repeating: .distantPast, count: Levels.bandCount)
@@ -77,6 +83,9 @@ final class Engine: ObservableObject {
         analyzer.sensitivity = Float(sensitivity)
         keyboard.theme = theme
         tap.onSamples = { [analyzer] samples, rate in analyzer.push(samples, sampleRate: rate) }
+        tap.onRestartFailed = { [weak self] error in
+            Task { @MainActor in self?.audioError = error.localizedDescription }
+        }
         keyboard.onConnectionChange = { [weak self] name in
             Task { @MainActor in self?.keyboardName = name }
         }
@@ -93,7 +102,7 @@ final class Engine: ObservableObject {
             audioError = nil
         } catch {
             audioError = error.localizedDescription
-            klog("audio error \(error.localizedDescription)")
+            klog("ERROR audio capture did not start: \(error.localizedDescription)")
         }
         lastBeat = analyzer.levels.beatCount
         silentSince = .distantPast // don't touch the keyboard until there's actually music
@@ -129,13 +138,24 @@ final class Engine: ObservableObject {
         }
         frame += 1
 
+        // Smoothness for the Visualizer: bars glide up and down instead of snapping,
+        // which calms the flicker of keys switching on and off. At 0 this is the raw response.
+        if mode == .visualizer {
+            for i in 0..<Levels.bandCount {
+                let target = Double(lv.bands[i])
+                let ease = target > smoothBands[i] ? pow(0.10, smoothness) : pow(0.05, smoothness)
+                smoothBands[i] += (target - smoothBands[i]) * ease
+                lv.bands[i] = Float(smoothBands[i])
+            }
+        }
+
         let beat = lv.beatCount != lastBeat
         lastBeat = lv.beatCount
 
         // Peak caps: hold at the top for a moment, then fall.
         let now = Date()
         for i in 0..<Levels.bandCount {
-            let v = lv.silent ? 0 : lv.bands[i]
+            let v = lv.bands[i]
             if v >= peakLevels[i] {
                 peakLevels[i] = v; peakSetAt[i] = now
             } else if now.timeIntervalSince(peakSetAt[i]) > 0.45 {
@@ -163,7 +183,7 @@ final class Engine: ObservableObject {
         var saturation: Double = 1
 
         if mode == .visualizer {
-            let ok = keyboard.showBars(lv.bands.map { lv.silent ? 0 : $0 }, peaks: peakLevels,
+            let ok = keyboard.showBars(lv.bands, peaks: peakLevels,
                                        brightness: UInt8(min(max(hi * 255, 0), 255)))
             if ok != barsOnKeyboard { barsOnKeyboard = ok }
             if ok {
@@ -209,7 +229,12 @@ final class Engine: ObservableObject {
         hue = hue.truncatingRemainder(dividingBy: 256)
         if hue < 0 { hue += 256 }
 
-        let brightness = lv.silent ? lo : lo + (hi - lo) * min(max(level, 0), 1)
+        // Smoothness: ease toward the target instead of jumping. Rising is quicker than falling,
+        // like a breath in and a slow breath out. At 0 this is the raw, snappy response.
+        let target = lv.silent ? 0 : min(max(level, 0), 1)
+        let ease = target > smoothLevel ? pow(0.08, smoothness) : pow(0.03, smoothness)
+        smoothLevel += (target - smoothLevel) * ease
+        let brightness = lo + (hi - lo) * smoothLevel
         keyboard.show(brightness: UInt8(min(max(brightness * 255, 0), 255)),
                       hue: UInt8(hue) ,
                       saturation: UInt8(min(max(saturation * 255, 0), 255)))

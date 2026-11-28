@@ -63,6 +63,8 @@ final class Keyboard {
     private var barsActive = false
     private var barsUsed = false
     private var sentRegions: [UInt8] = []
+    private var failedWrites = 0
+    private var lastWriteErrorLog = Date.distantPast
     /// Colour scheme for the bars. Changing it repaints the keys on the next frame.
     var theme: BarTheme = .classic { didSet { if theme != oldValue { barsActive = false } } }
 
@@ -82,7 +84,10 @@ final class Keyboard {
             Unmanaged<Keyboard>.fromOpaque(ctx!).takeUnretainedValue().detach(dev)
         }, ctx)
         IOHIDManagerScheduleWithRunLoop(manager, CFRunLoopGetMain(), CFRunLoopMode.defaultMode.rawValue)
-        IOHIDManagerOpen(manager, IOOptionBits(kIOHIDOptionsTypeNone))
+        let opened = IOHIDManagerOpen(manager, IOOptionBits(kIOHIDOptionsTypeNone))
+        if opened != kIOReturnSuccess {
+            klog(String(format: "ERROR could not open the keyboard connection (IOReturn 0x%08x)", UInt32(bitPattern: opened)))
+        }
     }
 
     private func attach(_ dev: IOHIDDevice) {
@@ -119,6 +124,16 @@ final class Keyboard {
             }
         }
         onConnectionChange?(name)
+        // The keyboard should answer within milliseconds. If it has not, say so.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
+            guard let self, self.device == dev else { return }
+            if self.original == nil {
+                klog("ERROR keyboard did not report its current lighting; the app will not change it")
+            }
+            if !self.pending.isEmpty {
+                klog("ERROR keyboard did not answer \(self.pending.count) per-key backup requests")
+            }
+        }
     }
 
     private func detach(_ dev: IOHIDDevice) {
@@ -194,7 +209,24 @@ final class Keyboard {
         guard let device else { return false }
         var report = [UInt8](repeating: 0, count: 32)
         for (i, b) in bytes.enumerated() { report[i] = b }
-        return IOHIDDeviceSetReport(device, kIOHIDReportTypeOutput, 0, &report, 32) == kIOReturnSuccess
+        let result = IOHIDDeviceSetReport(device, kIOHIDReportTypeOutput, 0, &report, 32)
+        if result == kIOReturnSuccess {
+            if failedWrites > 0 {
+                klog("keyboard writes working again after \(failedWrites) failed")
+                failedWrites = 0
+            }
+            return true
+        }
+        // Frames go out 40 times a second, so report the first failure and then at most every 5 seconds.
+        failedWrites += 1
+        let now = Date()
+        if failedWrites == 1 || now.timeIntervalSince(lastWriteErrorLog) > 5 {
+            lastWriteErrorLog = now
+            let command = bytes.prefix(2).map { String(format: "%02x", $0) }.joined(separator: " ")
+            klog(String(format: "ERROR keyboard write failed (IOReturn 0x%08x, command %@, %d failed so far)",
+                        UInt32(bitPattern: result), command, failedWrites))
+        }
+        return false
     }
 
     /// Push one frame of lighting. Only sends what actually changed.
@@ -209,7 +241,7 @@ final class Keyboard {
             send([Cmd.setValue, Cmd.rgbMatrixChannel, Cmd.color, hue, saturation])
             sentHue = Int(hue); sentSat = Int(saturation)
         }
-        if abs(Int(brightness) - sentBrightness) >= 2 || (brightness == 0 && sentBrightness != 0) {
+        if Int(brightness) != sentBrightness { // every step, so slow fades don't look stepped
             send([Cmd.setValue, Cmd.rgbMatrixChannel, Cmd.brightness, brightness])
             sentBrightness = Int(brightness)
         }

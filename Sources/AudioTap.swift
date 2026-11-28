@@ -14,6 +14,8 @@ final class AudioTap {
 
     /// Called on the audio queue with mono float samples.
     var onSamples: ((UnsafeBufferPointer<Float>, Double) -> Void)?
+    /// Called on the main queue when the tap could not be rebuilt after an output device change.
+    var onRestartFailed: ((Error) -> Void)?
 
     private var tapID = AudioObjectID(kAudioObjectUnknown)
     private var aggregateID = AudioObjectID(kAudioObjectUnknown)
@@ -99,7 +101,12 @@ final class AudioTap {
             guard let self, self.isRunning else { return }
             klog("output device changed, restarting tap")
             self.stop()
-            try? self.start()
+            do {
+                try self.start()
+            } catch {
+                klog("ERROR audio tap did not restart after the output device changed: \(error.localizedDescription)")
+                self.onRestartFailed?(error)
+            }
         }
         outputListener = listener
         AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &addr, DispatchQueue.main, listener)
