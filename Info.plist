@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleName</key><string>KeyBeat</string>
+    <key>CFBundleDisplayName</key><string>KeyBeat</string>
+    <key>CFBundleIdentifier</key><string>local.keybeat</string>
+    <key>CFBundleExecutable</key><string>KeyBeat</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleVersion</key><string>1</string>
+    <key>CFBundleShortVersionString</key><string>1.0</string>
+    <key>LSMinimumSystemVersion</key><string>14.2</string>
+    <key>LSUIElement</key><true/>
+    <key>NSAudioCaptureUsageDescription</key>
+    <string>KeyBeat listens to the music you're playing so your keyboard lighting can react to it. Audio never leaves your Mac.</string>
+</dict>
+</plist>
