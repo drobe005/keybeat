@@ -28,6 +28,12 @@ Working and installed. All four modes run on the keyboard. The open items below 
 - Log lines now carry the date. The log rolls over to `KeyBeat.log.1` at 1 MB.
 - The error paths have not been triggered on purpose. Normal start-up logs no errors.
 
+**macOS system log check**
+- Searched the macOS system log (what Console shows) for KeyBeat over 6 hours. No crashes, no audio or keyboard errors.
+- One finding from our own code: SwiftUI logged "Publishing changes from within view updates" 10 times when menu controls were used. The switches and pickers now write their value after the view update finishes. Not yet confirmed by using the menu and rechecking.
+- Everything else is logged by macOS for most menu-bar apps (FrontBoard scene messages, Biome "not properly entitled", Core Audio "AddInstanceForFactory", an AppKit layout warning). Six AppKit lines are redacted by macOS and could not be read.
+- Check again with `/usr/bin/log show --last 1h --predicate 'process == "KeyBeat" AND messageType >= 16'`.
+
 ### 2026-11-27
 
 **Smoothness setting**

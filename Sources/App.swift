@@ -47,7 +47,7 @@ struct ControlPanel: View {
             HStack {
                 Text("KeyBeat").font(.headline)
                 Spacer()
-                Toggle("", isOn: $engine.enabled).toggleStyle(.switch).labelsHidden()
+                Toggle("", isOn: later($engine.enabled)).toggleStyle(.switch).labelsHidden()
             }
 
             status
@@ -57,7 +57,7 @@ struct ControlPanel: View {
                 .frame(height: 84)
 
             VStack(alignment: .leading, spacing: 6) {
-                Picker("Mode", selection: $engine.mode) {
+                Picker("Mode", selection: later($engine.mode)) {
                     ForEach(LightMode.allCases) { Text($0.rawValue).tag($0) }
                 }
                 .pickerStyle(.segmented)
@@ -72,7 +72,7 @@ struct ControlPanel: View {
             }
 
             if engine.mode == .visualizer {
-                Picker("Colours", selection: $engine.theme) {
+                Picker("Colours", selection: later($engine.theme)) {
                     ForEach(BarTheme.allCases) { Text($0.rawValue).tag($0) }
                 }
             }
@@ -82,7 +82,7 @@ struct ControlPanel: View {
             slider("Max brightness", value: $engine.maxBrightness)
             slider("Brightness when quiet", value: $engine.idleBrightness, range: 0...0.6)
 
-            Toggle("Normal lighting when music stops", isOn: $engine.restoreWhenQuiet)
+            Toggle("Normal lighting when music stops", isOn: later($engine.restoreWhenQuiet))
             Toggle("Start at login", isOn: Binding(get: { startsAtLogin }, set: setStartAtLogin))
             if let loginError {
                 Text(loginError).font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
@@ -132,6 +132,14 @@ struct ControlPanel: View {
             }
         }
         .font(.callout)
+    }
+
+    /// Switches and pickers report a new value while SwiftUI is still updating the view. Writing it to
+    /// the engine at that moment makes SwiftUI log "Publishing changes from within view updates", so
+    /// the write waits for the update to finish.
+    private func later<T>(_ binding: Binding<T>) -> Binding<T> {
+        Binding(get: { binding.wrappedValue },
+                set: { value in DispatchQueue.main.async { binding.wrappedValue = value } })
     }
 
     private func slider(_ title: String, value: Binding<Double>, range: ClosedRange<Double> = 0...1) -> some View {
